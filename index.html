@@ -1,4 +1,43 @@
-nom;mission;debut;fin;jours;solde;accord_manager
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contrôle des demandes de congé</title>
+<style>
+:root{--fond:#F4F6FA;--carte:#FFFFFF;--encre:#1F2A44;--doux:#5B6478;--trait:#D5DAE5;--accent:#2E5AAC;--ok:#1E7A4C;--att:#A86400;--rrh:#B3261E;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--fond:#141925;--carte:#1D2433;--encre:#E6EAF2;--doux:#A3ACBF;--trait:#323B4F;--accent:#7FA6EE;--ok:#5FCB92;--att:#F0B35A;--rrh:#F28B82;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.55 "Avenir Next","Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:2.5rem 1.25rem}
+h1{font-size:2rem;line-height:1.15;margin:0 0 .5rem;letter-spacing:-.01em}
+.intro{color:var(--doux);max-width:65ch;margin:0 0 2rem}
+label{display:block;font-weight:600;margin-bottom:.4rem}
+.aide{font-size:.85rem;color:var(--doux);margin:.3rem 0 1rem}
+textarea{width:100%;min-height:15rem;padding:.8rem;border:1px solid var(--trait);border-radius:6px;background:var(--carte);color:var(--encre);font:14px/1.5 Consolas,"Courier New",monospace}
+button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:.75rem 1.4rem;font:inherit;font-weight:600;cursor:pointer}
+@media (prefers-color-scheme:dark){button{color:#141925}}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#erreur{color:var(--rrh);font-weight:600}
+.tableau{overflow-x:auto;margin-top:2rem}
+table{width:100%;border-collapse:collapse;background:var(--carte);font-size:.95rem}
+th,td{text-align:left;padding:.6rem .75rem;border-bottom:1px solid var(--trait);vertical-align:top}
+th{font-size:.85rem;color:var(--doux);font-weight:600}
+.statut{font-weight:700;white-space:nowrap}
+.ok{color:var(--ok)}.att{color:var(--att)}.rrh{color:var(--rrh)}
+#bilan{margin-top:1rem;color:var(--doux)}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--trait);font-size:.9rem}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>Contrôle des demandes de congé</h1>
+<p class="intro">L’agent vérifie chaque demande : il la valide seul si le solde suffit et que le manager a donné son accord, sinon il indique qui doit trancher et pourquoi.</p>
+
+<label for="donnees">Données à contrôler (CSV)</label>
+<p class="aide">Colonnes : nom;mission;debut;fin;jours;solde;accord_manager (dates au format AAAA-MM-JJ, accord : oui ou non).</p>
+<textarea id="donnees" spellcheck="false">nom;mission;debut;fin;jours;solde;accord_manager
 Léa Martin;Banque Arvel;2027-02-08;2027-02-12;5;14;oui
 Karim Benali;Banque Arvel;2027-02-10;2027-02-11;2;9;oui
 Sophie Leroy;Groupe Nexo;2027-03-01;2027-03-05;5;3;oui
@@ -6,4 +45,55 @@ Thomas Petit;Groupe Nexo;2027-04-12;2027-04-16;5;18;non
 Inès Moreau;Mairie de Laval;2027-02-22;2027-02-26;5;11;oui
 Julien Robert;Interne;2027-05-03;2027-05-07;5;20;oui
 Amina Diallo;Mairie de Laval;2027-03-15;2027-03-16;2;6;oui
-Hugo Bernard;Banque Arvel;2027-03-22;2027-03-26;5;12;oui
+Hugo Bernard;Banque Arvel;2027-03-22;2027-03-26;5;12;oui</textarea>
+<p><button id="lancer" type="button">Contrôler les demandes</button></p>
+<p id="erreur" role="alert"></p>
+
+<div class="tableau"><table id="resultat" hidden>
+<thead><tr><th>Salarié·e</th><th>Mission</th><th>Période</th><th>Jours / solde</th><th>Décision</th><th>Motif</th></tr></thead>
+<tbody></tbody></table></div>
+<p id="bilan" aria-live="polite"></p>
+
+<footer><a href="README.md">Lire la fiche de poste de l’agent (README)</a></footer>
+</main>
+<script>
+const echap = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dateFr = d => d.split('-').reverse().join('/');
+
+document.getElementById('lancer').addEventListener('click', () => {
+  const erreur = document.getElementById('erreur');
+  const table = document.getElementById('resultat');
+  const corps = table.querySelector('tbody');
+  erreur.textContent = ''; corps.innerHTML = ''; table.hidden = true;
+  document.getElementById('bilan').textContent = '';
+
+  const lignes = document.getElementById('donnees').value.trim().split(/\r?\n/).filter(l => l.trim());
+  if (lignes.length < 2) { erreur.textContent = 'Collez au moins une ligne de données sous la ligne des titres.'; return; }
+
+  const sep = lignes[0].includes(';') ? ';' : ',';
+  const demandes = [];
+  for (let i = 1; i < lignes.length; i++) {
+    const c = lignes[i].split(sep).map(x => x.trim());
+    if (c.length < 7) { erreur.textContent = `Ligne ${i + 1} : 7 colonnes attendues, ${c.length} trouvée(s).`; return; }
+    const [nom, mission, debut, fin, jours, solde, accord] = c;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(debut) || !/^\d{4}-\d{2}-\d{2}$/.test(fin)) { erreur.textContent = `Ligne ${i + 1} : dates au format AAAA-MM-JJ attendues.`; return; }
+    demandes.push({nom, mission, debut, fin, jours: Number(jours), solde: Number(solde), accord: accord.toLowerCase()});
+  }
+
+  const compte = {ok: 0, att: 0, rrh: 0};
+  demandes.forEach((d, i) => {
+    const conflits = demandes.filter((a, j) => j !== i && a.mission === d.mission && d.mission.toLowerCase() !== 'interne' && a.debut <= d.fin && d.debut <= a.fin).map(a => a.nom);
+    let cls, decision, motif;
+    if (d.jours > d.solde) { cls = 'rrh'; decision = 'À valider par la RRH'; motif = `Solde insuffisant (${d.solde} j pour ${d.jours} demandés).`; }
+    else if (d.accord !== 'oui') { cls = 'att'; decision = 'En attente du manager'; motif = 'Accord du manager pas encore donné : relance envoyée.'; }
+    else if (conflits.length) { cls = 'att'; decision = 'À valider par le manager de mission'; motif = `Absence en même temps que ${conflits.join(', ')} sur la même mission.`; }
+    else { cls = 'ok'; decision = 'Validé par l’agent'; motif = 'Solde suffisant, accord du manager, pas de conflit.'; }
+    compte[cls]++;
+    corps.insertAdjacentHTML('beforeend', `<tr><td>${echap(d.nom)}</td><td>${echap(d.mission)}</td><td>${dateFr(d.debut)} → ${dateFr(d.fin)}</td><td>${d.jours} / ${d.solde}</td><td class="statut ${cls}">${decision}</td><td>${echap(motif)}</td></tr>`);
+  });
+  table.hidden = false;
+  document.getElementById('bilan').textContent = `${demandes.length} demandes : ${compte.ok} validée(s) par l’agent, ${compte.att} en attente d’un manager, ${compte.rrh} transmise(s) à la RRH.`;
+});
+</script>
+</body>
+</html>

@@ -9,6 +9,7 @@ Décharger la RRH des tâches répétitives en recrutement, en gestion administr
 et dans le suivi des absences et des congés, pour qu'elle se consacre au conseil
 aux managers et au développement des consultants.
 
+
 ## Ses tâches
 - **Recrutement :** rédiger un premier jet des offres à partir des fiches de poste,
   les publier après validation, trier les CV reçus selon les critères définis par la RRH,
